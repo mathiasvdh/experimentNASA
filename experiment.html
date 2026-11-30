@@ -101,6 +101,7 @@ h1 { font-family: var(--head); font-weight: 700; color: var(--blue-d); font-size
 .go:hover { background: var(--blue-d); }
 .tempo { display: inline-flex; border: 1.8px solid var(--blue); border-radius: 999px; overflow: hidden; }
 .tempo button { font: inherit; font-size: 0.95rem; cursor: pointer; padding: 9px 14px; border: 0; background: #fff; color: var(--blue-d); min-height: 46px; }
+.tempo button + button { border-left: 1.8px solid var(--blue); }
 .tempo button[aria-pressed="true"] { background: var(--blue-l); font-weight: 700; }
 .pending { font-size: 0.97rem; color: var(--muted); min-height: 1.45em; }
 .pending strong { color: var(--ink); }
@@ -211,6 +212,7 @@ td.pick { white-space: nowrap; }
   <section class="box warm intro" aria-labelledby="h-intro">
     <h2 id="h-intro">Het experiment van Apollo 15</h2>
     <p>In 1971 liet astronaut David Scott op de maan een hamer en een veer tegelijk vallen. Bouw zijn experiment na. Je kan vier dingen aanpassen: zwaartekracht, massa, grootte en lucht.</p>
+    <p>Scott liet ze vallen van 1,6 m. Hier vallen ze van 10 m. Zo zie je het verschil beter.</p>
     <ol class="steps">
       <li><b>1</b>Voorspel wat het snelst valt.</li>
       <li><b>2</b>Laat vallen en kijk goed.</li>
@@ -223,8 +225,10 @@ td.pick { white-space: nowrap; }
     <section class="col" aria-labelledby="h-scene">
       <h2 id="h-scene" class="sr">De proef</h2>
       <div class="scene-wrap">
-        <canvas id="scene" role="img" aria-label="Een veer en een hamer hangen klaar op 1,6 meter hoogte."></canvas>
+        <canvas id="scene" role="img" aria-label="Een veer en een hamer hangen klaar op 10 meter hoogte."></canvas>
       </div>
+
+      <p class="hint">De hamer en de veer zijn vergroot getekend.</p>
 
       <fieldset class="predict">
         <legend class="q">Voorspel wat er gebeurt als je de hamer en de veer tegelijk laat vallen.</legend>
@@ -238,8 +242,9 @@ td.pick { white-space: nowrap; }
       <div class="actions">
         <button type="button" class="go" id="go">Laat vallen</button>
         <div class="tempo" role="group" aria-label="Tempo van de animatie">
+          <button type="button" id="t4" aria-pressed="false">4× trager</button>
           <button type="button" id="t1" aria-pressed="true">Echt tempo</button>
-          <button type="button" id="t4" aria-pressed="false">4× vertraagd</button>
+          <button type="button" id="tf" aria-pressed="false">4× sneller</button>
         </div>
       </div>
       <p class="pending" id="pending"></p>
@@ -359,7 +364,8 @@ td.pick { white-space: nowrap; }
 'use strict';
 
 /* ---------- Gegevens ---------- */
-var H0 = 1.6;                         // valhoogte in meter
+var H0 = 10;                          // valhoogte in meter
+var DS = 4;                           // de voorwerpen zijn 4× vergroot getekend
 var CDA = { veer: 0.008, hamer: 0.005 };  // C·A in m² bij normale grootte (veer: 60 cm² × 1,33; hamer: 50 cm² × 1,0)
 var LEN = { veer: 0.30, hamer: 0.33 };               // lengte in meter bij normale grootte
 var WORLDS = [
@@ -516,7 +522,7 @@ function toReady() {
   $('v-vv').textContent = 'valtijd'; $('v-vh').textContent = 'valtijd';
   $('v-why').textContent = 'Laat de hamer en de veer vallen. Hier lees je daarna hoelang ze erover deden en hoe snel ze de grond raakten.';
   $('v-fb').hidden = true;
-  $('scene').setAttribute('aria-label', 'Een veer en een hamer hangen klaar op 1,6 meter hoogte.');
+  $('scene').setAttribute('aria-label', 'Een veer en een hamer hangen klaar op 10 meter hoogte.');
   graphDirty = true; updatePending();
 }
 function start() {
@@ -580,10 +586,12 @@ $('go').addEventListener('click', function () {
 function setSpeed(v) {
   speed = v;
   $('t1').setAttribute('aria-pressed', String(v === 1));
-  $('t4').setAttribute('aria-pressed', String(v !== 1));
+  $('t4').setAttribute('aria-pressed', String(v < 1));
+  $('tf').setAttribute('aria-pressed', String(v > 1));
 }
 $('t1').addEventListener('click', function () { setSpeed(1); });
 $('t4').addEventListener('click', function () { setSpeed(0.25); });
+$('tf').addEventListener('click', function () { setSpeed(4); });
 
 [].forEach.call($('pred').children, function (b) {
   b.addEventListener('click', function () {
@@ -706,7 +714,7 @@ function drawScene() {
   if (!W || !H) return;
   var world = WORLDS[S.world], air = AIRS[S.air];
   var gy = Math.round(H * 0.86), top = 50;
-  var ppm = (gy - top) / (H0 + 0.72);
+  var ppm = (gy - top) / (H0 + 0.7 * DS);
   var startY = gy - H0 * ppm;
 
   // hemel: zwart zonder lucht, gekleurd met lucht
@@ -731,10 +739,10 @@ function drawScene() {
   c.strokeStyle = 'rgba(8,12,28,0.7)'; c.lineWidth = 5; c.beginPath(); c.moveTo(rx, startY); c.lineTo(rx, gy); c.stroke();
   c.strokeStyle = '#fff'; c.lineWidth = 2; c.beginPath(); c.moveTo(rx, startY); c.lineTo(rx, gy); c.stroke();
   c.font = '600 13px ' + FONT; c.textAlign = 'left'; c.textBaseline = 'middle';
-  for (var m = 0; m <= 4; m++) {
-    var hh = m * 0.4, yy = gy - hh * ppm;
+  for (var m = 0; m <= 5; m++) {
+    var hh = m * 2, yy = gy - hh * ppm;
     c.strokeStyle = '#fff'; c.lineWidth = 2; c.beginPath(); c.moveTo(rx - 6, yy); c.lineTo(rx + 6, yy); c.stroke();
-    halo(c, nl(hh, 1) + ' m', rx + 10, yy - (m === 0 ? 9 : 0));
+    halo(c, nl(hh, 0) + ' m', rx + 10, yy - (m === 0 ? 9 : 0));
   }
   // startlijn
   c.setLineDash([5, 6]); c.strokeStyle = 'rgba(255,255,255,0.55)'; c.lineWidth = 1.5;
@@ -747,7 +755,7 @@ function drawScene() {
   var xs = { veer: Math.max(rx + 100, W * 0.40), hamer: Math.max(rx + 190, W * 0.72) };
   if (W < 380) { xs.veer = W * 0.46; xs.hamer = W * 0.78; }
   ['veer', 'hamer'].forEach(function (name) {
-    var mdl = M[name], s = SZ[name === 'veer' ? S.sv : S.sh], L = LEN[name] * s * ppm, x = xs[name];
+    var mdl = M[name], s = SZ[name === 'veer' ? S.sv : S.sh], L = LEN[name] * s * DS * ppm, x = xs[name];
     var t = phase === 'ready' ? 0 : Math.min(simT, mdl.T);
     var dist = phase === 'ready' ? 0 : Math.min(mdl.pos(t), H0);
     var down = phase !== 'ready' && simT >= mdl.T;
@@ -792,7 +800,7 @@ function drawScene() {
   // labels
   pill(c, world.naam + ' · ' + air.naam.toLowerCase(), 12, 32, 'left');
   var tt = phase === 'ready' ? 0 : Math.min(simT, Math.max(M.veer.T, M.hamer.T));
-  pill(c, 'tijd ' + nl(tt, 2) + ' s' + (phase === 'running' && speed !== 1 ? ' · vertraagd' : ''), W - 12, 32, 'right', '#15233b', '#fff');
+  pill(c, 'tijd ' + nl(tt, 2) + ' s' + (phase === 'running' && speed !== 1 ? (speed < 1 ? ' · 4× trager' : ' · 4× sneller') : ''), W - 12, 32, 'right', '#15233b', '#fff');
 }
 
 function drawGround(c, W, H, gy, id) {
@@ -834,10 +842,10 @@ function drawGraph() {
 
   c.font = '13px ' + FONT; c.textBaseline = 'middle';
   c.strokeStyle = '#c3cde0'; c.lineWidth = 1; c.fillStyle = '#56617a';
-  for (k = 0; k <= 4; k++) {
-    var hh = k * 0.4, y = Math.round(Y(hh)) + 0.5;
+  for (k = 0; k <= 5; k++) {
+    var hh = k * 2, y = Math.round(Y(hh)) + 0.5;
     c.beginPath(); c.moveTo(L, y); c.lineTo(W - R, y); c.stroke();
-    c.textAlign = 'right'; c.fillText(nl(hh, 1), L - 8, y);
+    c.textAlign = 'right'; c.fillText(nl(hh, 0), L - 8, y);
   }
   c.textAlign = 'center';
   var dec = st < 1 ? 1 : 0;
