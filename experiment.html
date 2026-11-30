@@ -360,7 +360,7 @@ td.pick { white-space: nowrap; }
 
 /* ---------- Gegevens ---------- */
 var H0 = 1.6;                         // valhoogte in meter
-var CDA = { veer: 1.3 * 0.006, hamer: 1.0 * 0.005 }; // C·A in m² bij normale grootte
+var CDA = { veer: 0.008, hamer: 0.005 };  // C·A in m² bij normale grootte (veer: 60 cm² × 1,33; hamer: 50 cm² × 1,0)
 var LEN = { veer: 0.30, hamer: 0.33 };               // lengte in meter bij normale grootte
 var WORLDS = [
   { id: 'maan',    naam: 'Maan',    g: 1.62,  rel: '6× zwakker', sky: [120, 135, 165] },
@@ -379,7 +379,6 @@ var MH = [100, 300, 660, 1000, 1320, 2000, 5000, 10000];       // gram
 var SZ = [0.5, 0.75, 1, 1.5, 2];
 var SZ_TXT = ['half zo groot', 'iets kleiner', 'normaal', '1,5× zo groot', '2× zo groot'];
 var DEF = { world: 2, air: 2, mv: 1, mh: 4, sv: 2, sh: 2 };
-var TIE = 0.015;
 
 function $(id) { return document.getElementById(id); }
 function nl(x, d) { return x.toFixed(d).replace('.', ','); }
@@ -406,12 +405,27 @@ function makeModel(m, cda, rho, g) {
     ratio: function (t) { var r = tanh(t / tau); return r * r; }   // luchtweerstand gedeeld door gewicht
   };
 }
+/* Even snel vallen kan maar in twee gevallen: er is geen lucht, of beide voorwerpen
+   hebben exact dezelfde massa per oppervlak. Elk ander verschil, hoe klein ook, telt. */
+function sameFall(s) {
+  if (AIRS[s.air].rho === 0) return true;
+  var a = MV[s.mv] / (CDA.veer * SZ[s.sv] * SZ[s.sv]), b = MH[s.mh] / (CDA.hamer * SZ[s.sh] * SZ[s.sh]);
+  return Math.abs(a - b) <= 1e-9 * Math.max(a, b);
+}
 function models(s) {
-  var g = WORLDS[s.world].g, rho = AIRS[s.air].rho;
-  return {
-    veer:  makeModel(MV[s.mv] / 1000, CDA.veer  * SZ[s.sv] * SZ[s.sv], rho, g),
-    hamer: makeModel(MH[s.mh] / 1000, CDA.hamer * SZ[s.sh] * SZ[s.sh], rho, g)
-  };
+  var g = WORLDS[s.world].g, rho = AIRS[s.air].rho, tie = sameFall(s);
+  var veer = makeModel(MV[s.mv] / 1000, CDA.veer * SZ[s.sv] * SZ[s.sv], rho, g);
+  var hamer = tie ? veer : makeModel(MH[s.mh] / 1000, CDA.hamer * SZ[s.sh] * SZ[s.sh], rho, g);
+  if (!tie && veer.T === hamer.T) tie = true;
+  var dec = 2;
+  if (!tie) while (dec < 4 && nl(veer.T, dec) === nl(hamer.T, dec)) dec++;
+  return { veer: veer, hamer: hamer, tie: tie, dec: dec };
+}
+function gapText(m) {
+  var mm = m * 1000;
+  if (mm >= 10) return nl(mm / 10, 1) + ' cm';
+  if (mm >= 0.1) return nl(mm, 1) + ' mm';
+  return 'minder dan 0,1 mm';
 }
 
 /* ---------- Toestand ---------- */
@@ -518,19 +532,27 @@ function finish() {
   simT = Math.max(M.veer.T, M.hamer.T);
   landed = { veer: true, hamer: true };
   var tv = M.veer.T, th = M.hamer.T, d = tv - th;
-  var win = Math.abs(d) < TIE ? 'beide' : (d > 0 ? 'hamer' : 'veer');
+  var win = M.tie ? 'beide' : (d > 0 ? 'hamer' : 'veer');
     var vv = M.veer.vel(tv), vh = M.hamer.vel(th);
 
   $('go').textContent = 'Zet opnieuw klaar';
   $('ctl').disabled = false;
   $('verdict').className = 'box verdict' + (win === 'beide' ? ' done-tie' : '');
   $('v-title').textContent = win === 'beide' ? 'Beide vielen even snel' : (win === 'hamer' ? 'De hamer viel het snelst' : 'De veer viel het snelst');
-  $('v-tv').textContent = nl(tv, 2) + ' s'; $('v-th').textContent = nl(th, 2) + ' s';
+  $('v-tv').textContent = nl(tv, M.dec) + ' s'; $('v-th').textContent = nl(th, M.dec) + ' s';
   $('v-vv').textContent = 'raakte de grond met ' + nl(vv * 3.6, 1) + ' km/h'; $('v-vh').textContent = 'raakte de grond met ' + nl(vh * 3.6, 1) + ' km/h';
 
-  var why = win === 'beide'
-    ? 'Ze raakten de grond op hetzelfde moment.'
-    : 'De ' + win + ' lag ' + nl(Math.abs(d), 2) + ' s vroeger op de grond.';
+  var why;
+  if (win === 'beide') {
+    why = 'Ze raakten de grond op exact hetzelfde moment.';
+  } else if (Math.abs(d) >= 0.01) {
+    why = 'De ' + win + ' lag ' + nl(Math.abs(d), 2) + ' s vroeger op de grond.';
+  } else {
+    var slow = win === 'hamer' ? 'veer' : 'hamer';
+    var rest = H0 - M[slow].pos(Math.min(tv, th));
+    why = 'De ' + win + ' was nipt sneller. Toen de ' + win + ' landde, hing de ' + slow + ' nog ' + gapText(rest) +
+          ' boven de grond. Zo\'n klein verschil zie je niet met je ogen. Je moet het meten.';
+  }
   $('v-why').textContent = why;
 
   var fb = $('v-fb');
@@ -541,11 +563,11 @@ function finish() {
     fb.textContent = 'Jouw voorspelling: ' + names[prediction] + '. ' + (prediction === win ? 'Dat klopt.' : 'Dat klopt niet. Hoe zou dat komen?');
   } else { fb.hidden = true; }
 
-  $('scene').setAttribute('aria-label', 'Resultaat: ' + $('v-title').textContent + '. Veer ' + nl(tv, 2) + ' seconden, hamer ' + nl(th, 2) + ' seconden.');
+  $('scene').setAttribute('aria-label', 'Resultaat: ' + $('v-title').textContent + '. Veer ' + nl(tv, M.dec) + ' seconden, hamer ' + nl(th, M.dec) + ' seconden.');
 
   var ch = diff(prev, S);
   ch.forEach(function (c) { tested[c.g] = true; });
-  runs.push({ ch: ch, tv: tv, th: th, win: win });
+  runs.push({ ch: ch, tv: nl(tv, M.dec), th: nl(th, M.dec), win: win });
   prev = copy(S);
   renderLog(); updatePending(); graphDirty = true;
 }
@@ -590,8 +612,8 @@ function renderLog() {
     else what = r.ch.map(function (c) { return esc(c.t); }).join('<br>');
     if (r.ch.length > 1) { what += '<br><span class="warnline">' + r.ch.length + ' dingen tegelijk</span>'; }
     if (i === runs.length - 1 && r.ch.length > 1) multi = true;
-    html += '<tr><td class="num">' + (i + 1) + '</td><td>' + what + '</td><td class="num">' + nl(r.tv, 2) + ' s</td><td class="num">' +
-            nl(r.th, 2) + ' s</td><td class="pick">' + ['hamer', 'veer', 'beide'].map(function (w) { return '<span class="cb' + (w === r.win ? ' on' : '') + '">' + WIN_TXT[w] + '</span>'; }).join('') + '</td></tr>';
+    html += '<tr><td class="num">' + (i + 1) + '</td><td>' + what + '</td><td class="num">' + r.tv + ' s</td><td class="num">' +
+            r.th + ' s</td><td class="pick">' + ['hamer', 'veer', 'beide'].map(function (w) { return '<span class="cb' + (w === r.win ? ' on' : '') + '">' + WIN_TXT[w] + '</span>'; }).join('') + '</td></tr>';
   });
   tb.innerHTML = html;
   $('tip').hidden = !multi;
@@ -755,7 +777,7 @@ function drawScene() {
       drawHammer(c, x, cy, L, rot);
     }
 
-    if (down) pill(c, (name === 'veer' ? 'veer ' : 'hamer ') + nl(mdl.T, 2) + ' s', x, gy + 22, 'center', name === 'veer' ? '#0a7780' : '#b9500a', '#fff');
+    if (down) pill(c, (name === 'veer' ? 'veer ' : 'hamer ') + nl(mdl.T, M.dec) + ' s', x, gy + 22, 'center', name === 'veer' ? '#0a7780' : '#b9500a', '#fff');
     else if (phase === 'ready') pill(c, name === 'veer' ? 'veer' : 'hamer', x, startY + 20, 'center');
   });
 
